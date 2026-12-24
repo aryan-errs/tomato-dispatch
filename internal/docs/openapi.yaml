@@ -244,3 +244,36 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "409": { description: DUPLICATE_EVENT, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "422": { description: AMOUNT_MISMATCH, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /api/riders/{id}/location:
+    post:
+      summary: Rider location ping (the rider themself, every ~5 s)
+      description: |
+        Stored in Redis (GEO set + last-seen sorted set), not Postgres. A rider silent for 60 s is taken
+        offline by a sweeper and is no longer offered orders; the next ping brings them back. Extra fields are ignored.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lat, lng]
+              properties:
+                lat: { type: number, minimum: -85.05, maximum: 85.05 }
+                lng: { type: number, minimum: -180, maximum: 180 }
+      responses:
+        "200":
+          description: Stored
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rider_id: { type: string }
+                  lat: { type: number }
+                  lng: { type: number }
+                  online: { type: boolean }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { description: Not this rider, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }

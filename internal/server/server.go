@@ -18,12 +18,14 @@ import (
 	"github.com/aryan-errs/tomato-dispatch/internal/httpx"
 	"github.com/aryan-errs/tomato-dispatch/internal/orders"
 	"github.com/aryan-errs/tomato-dispatch/internal/payments"
+	"github.com/aryan-errs/tomato-dispatch/internal/riders"
 )
 
 type Deps struct {
 	Config config.Config
 	DB     *pgxpool.Pool
 	Redis  *redis.Client
+	Riders *riders.Store
 }
 
 func NewRouter(d Deps) http.Handler {
@@ -44,6 +46,10 @@ func NewRouter(d Deps) http.Handler {
 			api.Post("/eval/actors", eval.Handler(d.DB, a))
 		}
 		api.With(a.Middleware).Mount("/orders", orders.Routes(d.DB))
+		api.With(a.Middleware).Route("/riders/{id}", func(r chi.Router) {
+			r.Use(riders.Self)
+			r.Post("/location", d.Riders.Location())
+		})
 		api.Post("/payments/webhook", payments.Handler(d.DB, d.Config.WebhookSecret, d.Config.WebhookTolerance)) // signed, no JWT
 	})
 	return r

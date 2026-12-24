@@ -12,6 +12,7 @@ import (
 
 	"github.com/aryan-errs/tomato-dispatch/internal/config"
 	"github.com/aryan-errs/tomato-dispatch/internal/platform"
+	"github.com/aryan-errs/tomato-dispatch/internal/riders"
 	"github.com/aryan-errs/tomato-dispatch/internal/server"
 	"github.com/aryan-errs/tomato-dispatch/migrations"
 )
@@ -48,9 +49,10 @@ func run() error {
 	}
 	defer rdb.Close()
 
-	deps := server.Deps{Config: cfg, DB: db, Redis: rdb}
+	riderStore := riders.NewStore(rdb, db, cfg.RiderOfflineTTL)
+	deps := server.Deps{Config: cfg, DB: db, Redis: rdb, Riders: riderStore}
 
-	// Dispatch workers and sweepers start here as goroutines (milestones 4-5).
+	go riderStore.RunSweeper(ctx, 5*time.Second)
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,

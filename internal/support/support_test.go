@@ -139,6 +139,9 @@ func TestAskFromTemplate(t *testing.T) {
 	if !strings.Contains(res.Answer, "running late") || !strings.Contains(res.Answer, "no rider") {
 		t.Errorf("answer doesn't explain the delay: %q", res.Answer)
 	}
+	if !strings.HasPrefix(res.Answer, "Your food is ready and we're assigning a rider.") || strings.Contains(res.Answer, "PM") || strings.Contains(res.Answer, "AM") {
+		t.Errorf("answer should open with a plain status sentence and give no server clock time: %q", res.Answer)
+	}
 	code, res = f.ask(t, f.cust, `{"question": "where is it?", "order_id": "`+f.done+`"}`)
 	if code != 200 || res.Answer != "Your order has been delivered." {
 		t.Errorf("delivered: %d %q", code, res.Answer)

@@ -105,7 +105,8 @@ func (s *Service) facts(ctx context.Context, me auth.Principal, orderID string) 
 		f.DelayReasons = []Reason{}
 	}
 	if eta := tracking.ETA(o, pos, now); eta != nil {
-		m, at := int(eta.Round(time.Minute).Minutes()), now.Add(*eta).Format(time.Kitchen)
+		// UTC with zone, so neither the model nor a client mistakes the server's clock for the customer's.
+		m, at := int(eta.Round(time.Minute).Minutes()), now.Add(*eta).UTC().Format(time.RFC3339)
 		f.ETAMinutes, f.ETAAt = &m, &at
 	}
 	return f, nil
@@ -262,6 +263,27 @@ func (s *Service) askClaude(ctx context.Context, me auth.Principal, question, or
 	return "", used, errors.New("too many tool rounds")
 }
 
+// sentence describes an active order to the customer.
+func sentence(f *Facts) string {
+	switch f.Status {
+	case orders.Placed:
+		if f.PaymentStatus != "PAID" {
+			return "Your order is placed and we're waiting for the payment to be confirmed."
+		}
+		return "Your order is placed and waiting for the restaurant to accept it."
+	case orders.Accepted:
+		return "The restaurant has accepted your order and is preparing it."
+	case orders.Ready:
+		if f.RiderAssigned {
+			return "Your food is ready and a rider is on the way to pick it up."
+		}
+		return "Your food is ready and we're assigning a rider."
+	case orders.PickedUp:
+		return "Your rider has picked up your order and is on the way to you."
+	}
+	return "Your order is " + f.StatusMeaning + "."
+}
+
 // template answers from the same facts without a model.
 func template(question string, f *Facts) string {
 	var b strings.Builder
@@ -275,9 +297,10 @@ func template(question string, f *Facts) string {
 		}
 		b.WriteString(".")
 	default:
-		b.WriteString("Your order is " + f.StatusMeaning + ".")
+		b.WriteString(sentence(f))
 		if f.ETAMinutes != nil {
-			fmt.Fprintf(&b, " Estimated arrival in about %d min (around %s).", *f.ETAMinutes, *f.ETAAt)
+			// Minutes only: the server doesn't know the customer's time zone.
+			fmt.Fprintf(&b, " Estimated arrival in about %d min.", *f.ETAMinutes)
 		}
 	}
 	q := strings.ToLower(question)

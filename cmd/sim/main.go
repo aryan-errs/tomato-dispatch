@@ -285,6 +285,21 @@ func report(elapsed time.Duration) {
 			return assignLatency[min(n-1, int(float64(n)*p))].Round(10 * time.Millisecond)
 		}
 		fmt.Printf("ready → accepted: p50 %v, p95 %v, max %v\n", pct(0.5), pct(0.95), assignLatency[n-1].Round(10*time.Millisecond))
+		// Waits near the 30 s offer TTL mean an offer expired and moved on; spread-out waits mean a slow server or no free rider.
+		var b [4]int
+		for _, d := range assignLatency {
+			switch {
+			case d < 2*time.Second:
+				b[0]++
+			case d < 10*time.Second:
+				b[1]++
+			case d < 25*time.Second:
+				b[2]++
+			default:
+				b[3]++
+			}
+		}
+		fmt.Printf("  waits: <2s %d, 2-10s %d, 10-25s %d, ≥25s (an offer expired first) %d\n", b[0], b[1], b[2], b[3])
 	}
 	latMu.Unlock()
 	var lines []string

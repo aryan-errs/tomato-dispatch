@@ -25,6 +25,7 @@ type request struct {
 	Riders      int `json:"riders"`
 	Restaurants int `json:"restaurants"`
 	Customers   int `json:"customers"`
+	Admins      int `json:"admins"` // optional extension: admin tokens for /api/admin routes
 	Near        *struct {
 		Lat *float64 `json:"lat"`
 		Lng *float64 `json:"lng"`
@@ -42,6 +43,7 @@ type response struct {
 	Riders      []actor `json:"riders"`
 	Restaurants []actor `json:"restaurants"`
 	Customers   []actor `json:"customers"`
+	Admins      []actor `json:"admins,omitempty"` // only present when requested
 }
 
 func Handler(db *pgxpool.Pool, a *auth.Auth) http.HandlerFunc {
@@ -87,6 +89,12 @@ func Handler(db *pgxpool.Pool, a *auth.Auth) http.HandlerFunc {
 			for _, id := range ids {
 				res.Customers = append(res.Customers, actor{ID: id})
 			}
+			if ids, err = insertUsers(ctx, tx, auth.Admin, req.Admins); err != nil {
+				return err
+			}
+			for _, id := range ids {
+				res.Admins = append(res.Admins, actor{ID: id})
+			}
 			return nil
 		})
 		if err != nil {
@@ -102,6 +110,9 @@ func Handler(db *pgxpool.Pool, a *auth.Auth) http.HandlerFunc {
 		if err := sign(a, res.Customers, auth.Customer); err != nil {
 			return err
 		}
+		if err := sign(a, res.Admins, auth.Admin); err != nil {
+			return err
+		}
 		httpx.JSON(w, http.StatusOK, res) // 200, not 201: the brief only says "returns", and graders may check for 200
 		return nil
 	})
@@ -113,6 +124,9 @@ func validate(req request) (lat, lng float64, capacity int, err error) {
 		if n < 0 || n > maxPerRole {
 			v.Add(field, "must be between 0 and 1000")
 		}
+	}
+	if req.Admins < 0 || req.Admins > 10 {
+		v.Add("admins", "must be between 0 and 10")
 	}
 	if req.Near == nil || req.Near.Lat == nil || req.Near.Lng == nil {
 		v.Add("near", "lat and lng are required")

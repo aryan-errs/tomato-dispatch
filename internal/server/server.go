@@ -20,6 +20,7 @@ import (
 	"github.com/aryan-errs/tomato-dispatch/internal/orders"
 	"github.com/aryan-errs/tomato-dispatch/internal/payments"
 	"github.com/aryan-errs/tomato-dispatch/internal/riders"
+	"github.com/aryan-errs/tomato-dispatch/internal/support"
 	"github.com/aryan-errs/tomato-dispatch/internal/tracking"
 )
 
@@ -29,6 +30,7 @@ type Deps struct {
 	Redis    *redis.Client
 	Riders   *riders.Store
 	Dispatch *dispatch.Dispatcher
+	Support  *support.Service
 }
 
 func NewRouter(d Deps) http.Handler {
@@ -63,6 +65,8 @@ func NewRouter(d Deps) http.Handler {
 			r.Get("/offers", d.Dispatch.Offers())
 			r.Post("/offers/{offerId}/accept", d.Dispatch.Accept())
 		})
+		api.With(a.Middleware, auth.Require(auth.Customer, auth.Admin)).Post("/support/ask", d.Support.Ask())
+		api.With(a.Middleware, auth.Require(auth.Admin)).Get("/admin/delays", d.Support.Delays())
 		api.Post("/payments/webhook", payments.Handler(d.DB, d.Config.WebhookSecret, d.Config.WebhookTolerance)) // signed, no JWT
 	})
 	return r

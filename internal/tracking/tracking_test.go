@@ -21,7 +21,7 @@ import (
 func TestETA(t *testing.T) {
 	now := time.Now()
 	o := &orders.Order{Pickup: orders.Point{Lat: 12.97, Lng: 77.59}, Dropoff: orders.Point{Lat: 12.99, Lng: 77.59}} // ~2.2 km
-	leg := travel(o.Pickup, o.Dropoff)
+	leg := Travel(o.Pickup, o.Dropoff)
 	if leg < 8*time.Minute || leg > 10*time.Minute {
 		t.Fatalf("2.2 km leg = %v, want ~8.6 min", leg)
 	}

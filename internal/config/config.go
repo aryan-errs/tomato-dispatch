@@ -27,16 +27,19 @@ type Config struct {
 	DispatchWorkers int
 
 	AnthropicModel string
+	// Empty means AI support answers from templates instead of calling Claude.
+	AnthropicAPIKey string
 }
 
 func Load() (Config, error) {
 	c := Config{
-		Addr:           env("ADDR", ":"+env("PORT", "8080")),
-		DatabaseURL:    env("DATABASE_URL", "postgres://localhost:5432/tomato?sslmode=disable"),
-		RedisURL:       env("REDIS_URL", "redis://localhost:6379/0"),
-		JWTSecret:      os.Getenv("JWT_SECRET"),
-		WebhookSecret:  os.Getenv("PAYMENT_WEBHOOK_SECRET"),
-		AnthropicModel: env("ANTHROPIC_MODEL", "claude-opus-5-5"),
+		Addr:            env("ADDR", ":"+env("PORT", "8080")),
+		DatabaseURL:     env("DATABASE_URL", "postgres://localhost:5432/tomato?sslmode=disable"),
+		RedisURL:        env("REDIS_URL", "redis://localhost:6379/0"),
+		JWTSecret:       os.Getenv("JWT_SECRET"),
+		WebhookSecret:   os.Getenv("PAYMENT_WEBHOOK_SECRET"),
+		AnthropicModel:  env("ANTHROPIC_MODEL", "claude-opus-5-5"),
+		AnthropicAPIKey: os.Getenv("ANTHROPIC_API_KEY"),
 	}
 	var err error
 	if c.JWTTTL, err = envDuration("JWT_TTL", 24*time.Hour); err != nil {

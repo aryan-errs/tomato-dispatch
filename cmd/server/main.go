@@ -15,6 +15,7 @@ import (
 	"github.com/aryan-errs/tomato-dispatch/internal/platform"
 	"github.com/aryan-errs/tomato-dispatch/internal/riders"
 	"github.com/aryan-errs/tomato-dispatch/internal/server"
+	"github.com/aryan-errs/tomato-dispatch/internal/support"
 	"github.com/aryan-errs/tomato-dispatch/migrations"
 )
 
@@ -52,7 +53,8 @@ func run() error {
 
 	riderStore := riders.NewStore(rdb, db, cfg.RiderOfflineTTL)
 	dispatcher := dispatch.New(db, rdb, riderStore, cfg.OfferTTL)
-	deps := server.Deps{Config: cfg, DB: db, Redis: rdb, Riders: riderStore, Dispatch: dispatcher}
+	deps := server.Deps{Config: cfg, DB: db, Redis: rdb, Riders: riderStore, Dispatch: dispatcher,
+		Support: support.New(db, riderStore, cfg.AnthropicAPIKey, cfg.AnthropicModel)}
 
 	go riderStore.RunSweeper(ctx, 5*time.Second)
 	go func() {
@@ -70,7 +72,7 @@ func run() error {
 	}
 	errCh := make(chan error, 1)
 	go func() {
-		slog.Info("listening", "addr", cfg.Addr, "eval_enabled", cfg.EvalEnabled)
+		slog.Info("listening", "addr", cfg.Addr, "eval_enabled", cfg.EvalEnabled, "ai_support", cfg.AnthropicAPIKey != "")
 		errCh <- srv.ListenAndServe()
 	}()
 

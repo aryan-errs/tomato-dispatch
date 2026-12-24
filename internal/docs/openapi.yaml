@@ -61,6 +61,25 @@ components:
         picked_up_at: { type: string, format: date-time }
         delivered_at: { type: string, format: date-time }
         cancelled_at: { type: string, format: date-time }
+    DelayReason:
+      type: object
+      properties:
+        code: { type: string, enum: [PAYMENT_PENDING, RESTAURANT_SLOW_TO_ACCEPT, KITCHEN_SLOW, NO_RIDER_AVAILABLE, RIDER_SLOW_TO_PICKUP, RIDER_DELAYED_IN_TRANSIT] }
+        detail: { type: string, example: food has been ready for 6 min and no rider has accepted it yet (2 rider offers expired) }
+    SupportFacts:
+      type: object
+      properties:
+        order_id: { type: string }
+        status: { type: string }
+        status_meaning: { type: string }
+        payment_status: { type: string }
+        placed_minutes_ago: { type: integer }
+        rider_assigned: { type: boolean }
+        rider_location_known: { type: boolean }
+        eta_minutes: { type: [integer, "null"] }
+        eta_at: { type: [string, "null"] }
+        delayed: { type: boolean }
+        delay_reasons: { type: array, items: { $ref: "#/components/schemas/DelayReason" } }
   responses:
     Error:
       description: Error
@@ -98,6 +117,7 @@ paths:
                     lat: { type: number, minimum: -90, maximum: 90 }
                     lng: { type: number, minimum: -180, maximum: 180 }
                 rider_capacity: { type: integer, minimum: 1, maximum: 5, default: 2 }
+                admins: { type: integer, minimum: 0, maximum: 10, description: "Extension: admin tokens for /api/admin routes. The response has an admins array only when this is above 0." }
       responses:
         "200":
           description: Actors created
@@ -359,3 +379,67 @@ paths:
                 data: {"order_id":"…","status":"PICKED_UP","rider_id":"…","rider_location":{"lat":12.975,"lng":77.59},"eta_seconds":412,"eta_at":"…","at":"…"}
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /api/support/ask:
+    post:
+      summary: AI support - "where is my order?", "why is it late?"
+      description: |
+        Customers ask about their own orders (the latest active one if `order_id` is omitted); admins must pass `order_id`.
+        Claude answers through tool calls into real data (`list_recent_orders`, `get_order`, `get_order_timeline`);
+        ownership is enforced inside the tools, and the prompt forbids stating anything the tools didn't return.
+        Delay causes are computed from timestamps (see /api/admin/delays), never by the model.
+        `order` in the response is the authoritative data the answer is based on. Without an API key, or if the
+        model call fails, the answer is built from a template over the same data (`source: template`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [question]
+              properties:
+                question: { type: string, maxLength: 1000, example: "Why is my order late?" }
+                order_id: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Answer
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  answer: { type: string }
+                  source: { type: string, enum: [claude, template] }
+                  tools_used: { type: array, items: { type: string } }
+                  order: { $ref: "#/components/schemas/SupportFacts" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { description: "ORDER_NOT_FOUND or NO_ORDERS", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /api/admin/delays:
+    get:
+      summary: Delayed active orders and why (admin)
+      description: |
+        Active orders from the last 24 h that are past their stage's normal time, classified from timestamps:
+        PAYMENT_PENDING (>5 min unpaid), RESTAURANT_SLOW_TO_ACCEPT (>5 min after payment), KITCHEN_SLOW (>20 min preparing),
+        NO_RIDER_AVAILABLE (>3 min ready without a rider), RIDER_SLOW_TO_PICKUP (>15 min assigned),
+        RIDER_DELAYED_IN_TRANSIT (ride over 1.5x its estimate + 5 min).
+      responses:
+        "200":
+          description: Delays
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  active: { type: integer }
+                  delayed:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        order_id: { type: string }
+                        status: { type: string }
+                        reasons: { type: array, items: { $ref: "#/components/schemas/DelayReason" } }
+                  counts: { type: object, additionalProperties: { type: integer } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }

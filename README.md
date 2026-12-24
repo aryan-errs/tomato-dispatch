@@ -127,6 +127,13 @@ A=$(curl -s -X POST $B/api/eval/actors -d '{"riders":2,"restaurants":1,"customer
 # accept + READY it as the restaurant, ping as riders, poll GET /api/riders/{id}/offers, accept, pick up, deliver.
 ```
 
+## Deploy (Render, free plan)
+`render.yaml` is a Blueprint: on render.com choose **New → Blueprint** and pick this repo. It creates the app (built
+from the Dockerfile), a Postgres database and a Key Value (Redis) instance, all free and in one region, wires their
+URLs in, and generates `JWT_SECRET`. Migrations run on startup. Free web services sleep after 15 idle minutes, so point a
+free uptime monitor at `/healthz` every 5 minutes to keep the workers running. Add `ANTHROPIC_API_KEY` in the dashboard
+to switch AI support from templates to Claude. Turn `EVAL_ENABLED` off once grading is done.
+
 ## Tests
 ```sh
 make test-race    # unit + integration tests against tomato_test and a local Redis

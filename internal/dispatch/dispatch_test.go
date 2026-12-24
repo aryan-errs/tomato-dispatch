@@ -232,3 +232,14 @@ func TestCancelledOrderCantBeAccepted(t *testing.T) {
 		t.Errorf("another rider accepting: %d, want 404", code)
 	}
 }
+
+func TestEnqueue(t *testing.T) {
+	e := setup(t)
+	order := e.readyOrder()
+	e.must(e.d.Enqueue(e.ctx, order))
+	msgs, err := e.d.rdb.XRange(e.ctx, stream, "-", "+").Result()
+	e.must(err)
+	if len(msgs) != 1 || msgs[0].Values["order_id"] != order {
+		t.Fatalf("stream = %+v, want one job for %s", msgs, order)
+	}
+}

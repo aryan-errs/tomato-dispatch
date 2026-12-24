@@ -49,7 +49,9 @@ func New(db *pgxpool.Pool, rdb *redis.Client, rs *riders.Store, offerTTL time.Du
 // Enqueue queues an order for dispatch. Duplicate jobs are harmless: offering is idempotent.
 func (d *Dispatcher) Enqueue(ctx context.Context, orderID string) error {
 	return d.rdb.XAdd(ctx, &redis.XAddArgs{
-		Stream: stream, MaxLen: 100_000, Approx: true, Values: map[string]any{"order_id": orderID},
+		// Capped small for a 25 MB Redis: jobs are acked at once, and the reconciler re-queues anything trimmed.
+		Stream: stream, MaxLen: 10_000, Approx: true,
+		Values: map[string]any{"order_id": orderID},
 	}).Err()
 }
 

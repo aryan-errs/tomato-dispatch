@@ -1,0 +1,42 @@
+# Render Blueprint: New → Blueprint → pick this repo. Everything runs on the free plan in one region,
+# so the app reaches Postgres and Key Value over Render's private network.
+services:
+  - type: web
+    name: tomato-dispatch
+    runtime: docker
+    plan: free
+    region: oregon
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz # passes only when Postgres and Redis are reachable
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: tomato-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: tomato-redis
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true # random 256-bit value; never shown in the repo
+      - key: PAYMENT_WEBHOOK_SECRET
+        value: whsec_aiopen_r2_test # the graders sign webhooks with this
+      - key: EVAL_ENABLED
+        value: "true" # the graders need POST /api/eval/actors; turn off after grading
+      # AI support: add ANTHROPIC_API_KEY in the dashboard to switch from template answers to Claude.
+
+  - type: keyvalue
+    name: tomato-redis
+    plan: free
+    region: oregon
+    ipAllowList: [] # internal connections only
+    # Refuse writes when full rather than silently evicting rider locations or queued jobs.
+    maxmemoryPolicy: noeviction
+
+databases:
+  - name: tomato-db
+    plan: free # expires 30 days after creation (plus a 14-day grace period)
+    region: oregon
+    databaseName: tomato
+    user: tomato

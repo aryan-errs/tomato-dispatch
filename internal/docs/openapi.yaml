@@ -203,3 +203,44 @@ paths:
         "403": { description: Your role can't make this change, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "404": { $ref: "#/components/responses/Error" }
         "409": { description: "ILLEGAL_TRANSITION from the current status, or PAYMENT_PENDING", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /api/payments/webhook:
+    post:
+      summary: Payment provider webhook (signed, no JWT)
+      description: |
+        Header `X-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>`.
+        Rejected with 401 if the signature doesn't match or `t` is more than 5 minutes off.
+        Each event `id` is processed once; a repeat gets 409 `DUPLICATE_EVENT`.
+        `payment.succeeded` marks the order PAID when `amount` equals its total; other types are acknowledged and ignored.
+      security: []
+      parameters:
+        - { name: X-Signature, in: header, required: true, schema: { type: string, example: "t=1767000000,v1=5f2b..." } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, type]
+              properties:
+                id: { type: string, example: evt_123 }
+                type: { type: string, example: payment.succeeded }
+                data:
+                  type: object
+                  properties:
+                    order_id: { type: string, format: uuid }
+                    amount: { type: number, example: 241.5 }
+      responses:
+        "200":
+          description: Processed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  received: { type: boolean }
+                  outcome: { type: string, enum: [paid, already_paid, ignored] }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { description: "INVALID_SIGNATURE or SIGNATURE_EXPIRED", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { description: DUPLICATE_EVENT, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "422": { description: AMOUNT_MISMATCH, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }

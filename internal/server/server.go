@@ -1,0 +1,58 @@
+// Package server builds the HTTP router and wires the feature modules into it.
+package server
+
+import (
+	"context"
+	"net/http"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
+
+	"github.com/aryan-errs/tomato-dispatch/internal/config"
+	"github.com/aryan-errs/tomato-dispatch/internal/docs"
+	"github.com/aryan-errs/tomato-dispatch/internal/httpx"
+)
+
+type Deps struct {
+	Config config.Config
+	DB     *pgxpool.Pool
+	Redis  *redis.Client
+}
+
+func NewRouter(d Deps) http.Handler {
+	r := chi.NewRouter()
+	r.Use(middleware.RequestID, middleware.RealIP, middleware.Recoverer)
+
+	r.NotFound(func(w http.ResponseWriter, r *http.Request) { httpx.WriteError(w, r, httpx.ErrNotFound) })
+	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
+		httpx.WriteError(w, r, httpx.NewError(http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed on this path"))
+	})
+
+	r.Get("/healthz", health(d))
+	r.Mount("/docs", docs.Handler())
+
+	r.Route("/api", func(api chi.Router) {
+		// Feature routes are added here, milestone by milestone (see PLAN.md).
+	})
+	return r
+}
+
+// health reports whether Postgres and Redis are reachable.
+func health(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		checks := map[string]string{"postgres": "ok", "redis": "ok"}
+		status := http.StatusOK
+		if err := d.DB.Ping(ctx); err != nil {
+			checks["postgres"], status = err.Error(), http.StatusServiceUnavailable
+		}
+		if err := d.Redis.Ping(ctx).Err(); err != nil {
+			checks["redis"], status = err.Error(), http.StatusServiceUnavailable
+		}
+		httpx.JSON(w, status, map[string]any{"status": map[bool]string{true: "ok", false: "degraded"}[status == http.StatusOK], "checks": checks})
+	}
+}

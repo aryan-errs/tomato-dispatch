@@ -7,6 +7,7 @@ package riders
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"strconv"
 	"time"
@@ -19,6 +20,9 @@ const (
 	geoKey  = "riders:geo"
 	seenKey = "riders:seen"
 )
+
+// Channel is the pub/sub channel carrying a rider's pings as {"lat":…,"lng":…}.
+func Channel(riderID string) string { return "rider:" + riderID }
 
 type Store struct {
 	rdb        *redis.Client
@@ -37,6 +41,8 @@ func (s *Store) Ping(ctx context.Context, id string, lat, lng float64) error {
 	_, err := s.rdb.TxPipelined(ctx, func(p redis.Pipeliner) error {
 		p.GeoAdd(ctx, geoKey, &redis.GeoLocation{Name: id, Longitude: lng, Latitude: lat})
 		added = p.ZAdd(ctx, seenKey, redis.Z{Score: float64(s.now().Unix()), Member: id})
+		// Live trackers of this rider's orders listen here. O(subscribers); nobody listening costs ~nothing.
+		p.Publish(ctx, Channel(id), fmt.Sprintf(`{"lat":%f,"lng":%f}`, lat, lng))
 		return nil
 	})
 	if err != nil {

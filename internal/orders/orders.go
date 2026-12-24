@@ -43,7 +43,8 @@ func illegal(from, to string) error {
 		WithDetails(map[string]any{"from": from, "to": to})
 }
 
-type point struct {
+// Point is a latitude/longitude pair.
+type Point struct {
 	Lat float64 `json:"lat"`
 	Lng float64 `json:"lng"`
 }
@@ -58,7 +59,7 @@ type createRequest struct {
 	RestaurantID string   `json:"restaurant_id"`
 	Items        []item   `json:"items"`
 	Total        *float64 `json:"total"`
-	Dropoff      *point   `json:"dropoff"`
+	Dropoff      *Point   `json:"dropoff"`
 }
 
 // Order is the JSON shape every order endpoint returns.
@@ -72,7 +73,8 @@ type Order struct {
 	RestaurantID  string          `json:"restaurant_id"`
 	RiderID       *string         `json:"rider_id"`
 	Items         json.RawMessage `json:"items"`
-	Dropoff       point           `json:"dropoff"`
+	Pickup        Point           `json:"pickup"`
+	Dropoff       Point           `json:"dropoff"`
 	CancelReason  *string         `json:"cancel_reason,omitempty"`
 	CreatedAt     time.Time       `json:"created_at"`
 	UpdatedAt     time.Time       `json:"updated_at"`
@@ -90,13 +92,14 @@ type pgxQuerier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-// Routes is mounted at /api/orders behind auth.Middleware. onReady is called after an order
-// becomes READY (it queues dispatch); if it fails, the dispatch reconciler picks the order up anyway.
-func Routes(db *pgxpool.Pool, onReady func(ctx context.Context, orderID string) error) http.Handler {
+// Routes is mounted at /api/orders behind auth.Middleware. onStatus is called after every status change
+// (it notifies trackers and, on READY, queues dispatch). If it fails, the dispatch reconciler still
+// picks READY orders up.
+func Routes(db *pgxpool.Pool, onStatus func(ctx context.Context, orderID, status string) error) chi.Router {
 	r := chi.NewRouter()
 	r.With(auth.Require(auth.Customer)).Post("/", httpx.Handler(func(w http.ResponseWriter, r *http.Request) error { return create(w, r, db) }))
 	r.Get("/{id}", httpx.Handler(func(w http.ResponseWriter, r *http.Request) error { return get(w, r, db) }))
-	r.Post("/{id}/status", httpx.Handler(func(w http.ResponseWriter, r *http.Request) error { return updateStatus(w, r, db, onReady) }))
+	r.Post("/{id}/status", httpx.Handler(func(w http.ResponseWriter, r *http.Request) error { return updateStatus(w, r, db, onStatus) }))
 	return r
 }
 
@@ -137,7 +140,7 @@ func create(w http.ResponseWriter, r *http.Request, db *pgxpool.Pool) error {
 			return err
 		}
 		if req.Dropoff == nil { // shortcut: no customer address book, so a missing dropoff means pickup at the restaurant
-			req.Dropoff = &point{rLat, rLng}
+			req.Dropoff = &Point{rLat, rLng}
 		}
 		items, _ := json.Marshal(req.Items)
 		if err := tx.QueryRow(ctx, `INSERT INTO orders (customer_id, restaurant_id, items, total, dropoff_lat, dropoff_lng)
@@ -235,7 +238,7 @@ func replay(ctx context.Context, db *pgxpool.Pool, customerID, key, hash string)
 }
 
 func get(w http.ResponseWriter, r *http.Request, db *pgxpool.Pool) error {
-	o, err := visible(r, db)
+	o, err := Visible(r, db)
 	if err != nil {
 		return err
 	}
@@ -243,9 +246,9 @@ func get(w http.ResponseWriter, r *http.Request, db *pgxpool.Pool) error {
 	return nil
 }
 
-// visible loads the order in the URL, or 404s if it doesn't exist or isn't the caller's to see
+// Visible loads the order in the URL, or 404s if it doesn't exist or isn't the caller's to see
 // (404 rather than 403, so ids of other people's orders aren't confirmed).
-func visible(r *http.Request, db *pgxpool.Pool) (*Order, error) {
+func Visible(r *http.Request, db *pgxpool.Pool) (*Order, error) {
 	ctx, me := r.Context(), auth.FromContext(r.Context())
 	id := chi.URLParam(r, "id")
 	if !isUUID(id) {
@@ -283,11 +286,11 @@ func visible(r *http.Request, db *pgxpool.Pool) (*Order, error) {
 
 func Load(ctx context.Context, db *pgxpool.Pool, id string) (*Order, error) {
 	var o Order
-	err := db.QueryRow(ctx, `SELECT id::text, status, payment_status, total::float8, currency, customer_id::text,
-			restaurant_id::text, rider_id::text, items, dropoff_lat, dropoff_lng, cancel_reason, created_at, updated_at,
+	err := db.QueryRow(ctx, `SELECT o.id::text, status, payment_status, total::float8, currency, customer_id::text,
+			restaurant_id::text, rider_id::text, items, r.lat, r.lng, dropoff_lat, dropoff_lng, cancel_reason, created_at, updated_at,
 			paid_at, accepted_at, ready_at, assigned_at, picked_up_at, delivered_at, cancelled_at
-		FROM orders WHERE id = $1`, id).Scan(&o.ID, &o.Status, &o.PaymentStatus, &o.Total, &o.Currency, &o.CustomerID,
-		&o.RestaurantID, &o.RiderID, &o.Items, &o.Dropoff.Lat, &o.Dropoff.Lng, &o.CancelReason, &o.CreatedAt, &o.UpdatedAt,
+		FROM orders o JOIN restaurants r ON r.id = o.restaurant_id WHERE o.id = $1`, id).Scan(&o.ID, &o.Status, &o.PaymentStatus, &o.Total, &o.Currency, &o.CustomerID,
+		&o.RestaurantID, &o.RiderID, &o.Items, &o.Pickup.Lat, &o.Pickup.Lng, &o.Dropoff.Lat, &o.Dropoff.Lng, &o.CancelReason, &o.CreatedAt, &o.UpdatedAt,
 		&o.PaidAt, &o.AcceptedAt, &o.ReadyAt, &o.AssignedAt, &o.PickedUpAt, &o.DeliveredAt, &o.CancelledAt)
 	return &o, err
 }

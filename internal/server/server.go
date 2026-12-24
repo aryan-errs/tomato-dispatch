@@ -20,6 +20,7 @@ import (
 	"github.com/aryan-errs/tomato-dispatch/internal/orders"
 	"github.com/aryan-errs/tomato-dispatch/internal/payments"
 	"github.com/aryan-errs/tomato-dispatch/internal/riders"
+	"github.com/aryan-errs/tomato-dispatch/internal/tracking"
 )
 
 type Deps struct {
@@ -47,7 +48,15 @@ func NewRouter(d Deps) http.Handler {
 		if d.Config.EvalEnabled {
 			api.Post("/eval/actors", eval.Handler(d.DB, a))
 		}
-		api.With(a.Middleware).Mount("/orders", orders.Routes(d.DB, d.Dispatch.Enqueue))
+		orderRoutes := orders.Routes(d.DB, func(ctx context.Context, orderID, status string) error {
+			_ = tracking.Notify(ctx, d.Redis, orderID) // best effort: trackers also see it on the next ping
+			if status == orders.Ready {
+				return d.Dispatch.Enqueue(ctx, orderID)
+			}
+			return nil
+		})
+		orderRoutes.Get("/{id}/track", tracking.Handler(d.DB, d.Redis, d.Riders))
+		api.With(a.Middleware).Mount("/orders", orderRoutes)
 		api.With(a.Middleware).Route("/riders/{id}", func(r chi.Router) {
 			r.Use(riders.Self)
 			r.Post("/location", d.Riders.Location())

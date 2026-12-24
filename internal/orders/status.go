@@ -46,9 +46,9 @@ type statusRequest struct {
 	Reason string `json:"reason"`
 }
 
-func updateStatus(w http.ResponseWriter, r *http.Request, db *pgxpool.Pool, onReady func(context.Context, string) error) error {
+func updateStatus(w http.ResponseWriter, r *http.Request, db *pgxpool.Pool, onStatus func(context.Context, string, string) error) error {
 	ctx, me := r.Context(), auth.FromContext(r.Context())
-	o, err := visible(r, db)
+	o, err := Visible(r, db)
 	if err != nil {
 		return err
 	}
@@ -115,9 +115,9 @@ func updateStatus(w http.ResponseWriter, r *http.Request, db *pgxpool.Pool, onRe
 	if err != nil {
 		return err
 	}
-	if to == Ready && onReady != nil {
-		if err := onReady(ctx, o.ID); err != nil {
-			slog.WarnContext(ctx, "queue dispatch failed; the reconciler will retry", "order_id", o.ID, "err", err)
+	if onStatus != nil {
+		if err := onStatus(ctx, o.ID, to); err != nil {
+			slog.WarnContext(ctx, "status hook failed; the dispatch reconciler covers READY orders", "order_id", o.ID, "err", err)
 		}
 	}
 	if o, err = Load(ctx, db, o.ID); err != nil {

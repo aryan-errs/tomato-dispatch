@@ -49,6 +49,7 @@ components:
         restaurant_id: { type: string, format: uuid }
         rider_id: { type: [string, "null"], format: uuid }
         items: { type: array, items: { type: object } }
+        pickup: { $ref: "#/components/schemas/Point" }
         dropoff: { $ref: "#/components/schemas/Point" }
         cancel_reason: { type: string }
         created_at: { type: string, format: date-time }
@@ -329,3 +330,32 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { description: Not this rider's offer, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "409": { description: "OFFER_EXPIRED, OFFER_CLOSED (withdrawn, e.g. order cancelled), RIDER_AT_CAPACITY or ORDER_UNAVAILABLE", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /api/orders/{id}/track:
+    get:
+      summary: Live tracking (Server-Sent Events)
+      description: |
+        Same visibility as GET /api/orders/{id}. Browsers' `EventSource` can't send headers, so `?token=<JWT>` is accepted too.
+
+        Events, each carrying the full current picture:
+        - `snapshot`: sent once on connect
+        - `status`: the order changed (accepted, ready, rider assigned, picked up, delivered, cancelled)
+        - `location`: the assigned rider pinged (about every 5 s while READY or PICKED_UP)
+
+        `data` is JSON: `{"order_id", "status", "rider_id", "rider_location": {"lat","lng"}|null, "eta_seconds", "eta_at", "at"}`.
+        ETA = remaining prep (15 min from acceptance) + rider to restaurant + restaurant to dropoff, as straight-line
+        distance × 1.3 at 20 km/h; it is null once the order is delivered or cancelled. A `: keep-alive` comment is
+        sent every 15 s. The stream closes after DELIVERED or CANCELLED.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: token, in: query, required: false, schema: { type: string }, description: JWT, instead of the Authorization header }
+      responses:
+        "200":
+          description: An event stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+              example: |
+                event: location
+                data: {"order_id":"…","status":"PICKED_UP","rider_id":"…","rider_location":{"lat":12.975,"lng":77.59},"eta_seconds":412,"eta_at":"…","at":"…"}
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }

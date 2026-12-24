@@ -184,7 +184,10 @@ func TestLateAcceptMovesToNextRider(t *testing.T) {
 func TestCapacityAndAvailability(t *testing.T) {
 	e := setup(t)
 	full := e.rider(1, 12.9705, 77.5900)
-	e.must(func() error { _, err := e.db.Exec(e.ctx, `UPDATE riders SET active_load = 1 WHERE id = $1`, full); return err }())
+	e.must(func() error {
+		_, err := e.db.Exec(e.ctx, `UPDATE riders SET active_load = 1 WHERE id = $1`, full)
+		return err
+	}())
 	tooFar := e.rider(2, 13.1000, 77.5900) // ~14 km, outside every ring
 	capTwo := e.rider(2, 12.9720, 77.5900)
 

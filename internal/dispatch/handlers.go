@@ -12,6 +12,7 @@ import (
 	"github.com/aryan-errs/tomato-dispatch/internal/auth"
 	"github.com/aryan-errs/tomato-dispatch/internal/httpx"
 	"github.com/aryan-errs/tomato-dispatch/internal/orders"
+	"github.com/aryan-errs/tomato-dispatch/internal/tracking"
 )
 
 var (
@@ -111,6 +112,7 @@ func (d *Dispatcher) Accept() http.HandlerFunc {
 		if err != nil {
 			return err
 		}
+		_ = tracking.Notify(ctx, d.rdb, orderID) // best effort
 		o, err := orders.Load(ctx, d.db, orderID)
 		if err != nil {
 			return err

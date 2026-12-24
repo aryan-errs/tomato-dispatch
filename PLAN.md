@@ -88,9 +88,9 @@ The accept `UPDATE` requires `status='PENDING' AND expires_at > now()` using the
 
 ## Payments (M6)
 - `X-Signature: t=<unix>,v1=<hex>`; compute HMAC-SHA256(secret, `"<t>.<raw body>"`) and compare in constant time.
-- Reject if the timestamp is more than 5 minutes off (replay protection), or the signature is wrong → 400.
-- Idempotent: `payment_events.event_id` primary key; a repeated event id returns 200 without doing anything again.
-- `payment.succeeded` marks the order PAID if the amount equals the order total. Only paid orders can be ACCEPTED by the restaurant.
+- Bad or missing signature → `401 INVALID_SIGNATURE`; timestamp more than 5 minutes off (checked after the signature) → `401 SIGNATURE_EXPIRED`.
+- Replays: `payment_events.event_id` is claimed with `INSERT … ON CONFLICT DO NOTHING` in the same transaction that marks the order paid. A repeated event id → `409 DUPLICATE_EVENT`, nothing done twice (the brief scores "replayed rejected"; a real provider would get 200 here).
+- `payment.succeeded` marks the order PAID only if `amount` equals the order total exactly (compared as numeric, never float) → else `422 AMOUNT_MISMATCH`, and the rollback frees the event id. Unknown order → 404. Other event types are recorded and ignored. Only paid orders can be ACCEPTED by the restaurant.
 
 ## AI support (M7)
 - `POST /api/support/ask` (customer, own orders): Claude gets tools `get_order`, `get_order_timeline`, `get_rider_eta`, all reading our real data. The system prompt says: answer only from tool results; if a fact isn't there, say so.

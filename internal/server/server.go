@@ -17,6 +17,7 @@ import (
 	"github.com/aryan-errs/tomato-dispatch/internal/eval"
 	"github.com/aryan-errs/tomato-dispatch/internal/httpx"
 	"github.com/aryan-errs/tomato-dispatch/internal/orders"
+	"github.com/aryan-errs/tomato-dispatch/internal/payments"
 )
 
 type Deps struct {
@@ -43,6 +44,7 @@ func NewRouter(d Deps) http.Handler {
 			api.Post("/eval/actors", eval.Handler(d.DB, a))
 		}
 		api.With(a.Middleware).Mount("/orders", orders.Routes(d.DB))
+		api.Post("/payments/webhook", payments.Handler(d.DB, d.Config.WebhookSecret, d.Config.WebhookTolerance)) // signed, no JWT
 	})
 	return r
 }

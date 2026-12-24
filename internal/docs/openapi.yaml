@@ -277,3 +277,55 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { description: Not this rider, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /api/riders/{id}/offers:
+    get:
+      summary: The rider's open offers (the rider themself)
+      description: An offer must be accepted before `expires_at` (30 s); after that it goes to the next nearest rider.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Open offers, oldest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  offers:
+                    type: array
+                    items:
+                      type: object
+                      required: [offer_id, order_id]
+                      properties:
+                        offer_id: { type: string, format: uuid }
+                        order_id: { type: string, format: uuid }
+                        expires_at: { type: string, format: date-time }
+                        distance_m: { type: integer, description: Rider to restaurant when offered }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/riders/{id}/offers/{offerId}/accept:
+    post:
+      summary: Accept an offer (the rider themself)
+      description: |
+        One transaction: the offer goes PENDING → ACCEPTED only if unexpired, the rider's load goes up only if
+        under capacity, and the order takes the rider only if it has none. If any step changes nothing, all of
+        it rolls back with a 409. Retrying a successful accept returns 200 again.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: offerId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Assigned
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  offer_id: { type: string }
+                  order_id: { type: string }
+                  status: { type: string, enum: [ACCEPTED] }
+                  order: { $ref: "#/components/schemas/Order" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { description: Not this rider's offer, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "OFFER_EXPIRED, OFFER_CLOSED (withdrawn, e.g. order cancelled), RIDER_AT_CAPACITY or ORDER_UNAVAILABLE", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }

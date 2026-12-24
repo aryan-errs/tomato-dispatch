@@ -28,7 +28,7 @@ func setup(t *testing.T) *env {
 	db := testdb.Open(t)
 	a := auth.New("test-secret-0123456789abcdef0123456789", time.Hour)
 	r := chi.NewRouter()
-	r.With(a.Middleware).Mount("/api/orders", Routes(db))
+	r.With(a.Middleware).Mount("/api/orders", Routes(db, nil))
 	return &env{t, db, a, r}
 }
 

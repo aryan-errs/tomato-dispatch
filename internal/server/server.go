@@ -13,6 +13,7 @@ import (
 
 	"github.com/aryan-errs/tomato-dispatch/internal/auth"
 	"github.com/aryan-errs/tomato-dispatch/internal/config"
+	"github.com/aryan-errs/tomato-dispatch/internal/dispatch"
 	"github.com/aryan-errs/tomato-dispatch/internal/docs"
 	"github.com/aryan-errs/tomato-dispatch/internal/eval"
 	"github.com/aryan-errs/tomato-dispatch/internal/httpx"
@@ -22,10 +23,11 @@ import (
 )
 
 type Deps struct {
-	Config config.Config
-	DB     *pgxpool.Pool
-	Redis  *redis.Client
-	Riders *riders.Store
+	Config   config.Config
+	DB       *pgxpool.Pool
+	Redis    *redis.Client
+	Riders   *riders.Store
+	Dispatch *dispatch.Dispatcher
 }
 
 func NewRouter(d Deps) http.Handler {
@@ -45,10 +47,12 @@ func NewRouter(d Deps) http.Handler {
 		if d.Config.EvalEnabled {
 			api.Post("/eval/actors", eval.Handler(d.DB, a))
 		}
-		api.With(a.Middleware).Mount("/orders", orders.Routes(d.DB))
+		api.With(a.Middleware).Mount("/orders", orders.Routes(d.DB, d.Dispatch.Enqueue))
 		api.With(a.Middleware).Route("/riders/{id}", func(r chi.Router) {
 			r.Use(riders.Self)
 			r.Post("/location", d.Riders.Location())
+			r.Get("/offers", d.Dispatch.Offers())
+			r.Post("/offers/{offerId}/accept", d.Dispatch.Accept())
 		})
 		api.Post("/payments/webhook", payments.Handler(d.DB, d.Config.WebhookSecret, d.Config.WebhookTolerance)) // signed, no JWT
 	})

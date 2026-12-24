@@ -32,7 +32,7 @@ func online(t *testing.T, db *pgxpool.Pool, id string) bool {
 
 func TestPingNearAndSweep(t *testing.T) {
 	ctx := context.Background()
-	db, rdb := testdb.Open(t), testdb.Redis(t)
+	db, rdb := testdb.Open(t), testdb.Redis(t, 15)
 	s := NewStore(rdb, db, time.Minute)
 	clock := time.Now()
 	s.now = func() time.Time { return clock }
@@ -81,7 +81,7 @@ func TestPingNearAndSweep(t *testing.T) {
 }
 
 func TestLocationHandler(t *testing.T) {
-	db, rdb := testdb.Open(t), testdb.Redis(t)
+	db, rdb := testdb.Open(t), testdb.Redis(t, 15)
 	s := NewStore(rdb, db, time.Minute)
 	a := auth.New("test-secret-0123456789abcdef0123456789", time.Hour)
 	r := chi.NewRouter()

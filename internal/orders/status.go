@@ -1,7 +1,9 @@
 package orders
 
 import (
+	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -44,7 +46,7 @@ type statusRequest struct {
 	Reason string `json:"reason"`
 }
 
-func updateStatus(w http.ResponseWriter, r *http.Request, db *pgxpool.Pool) error {
+func updateStatus(w http.ResponseWriter, r *http.Request, db *pgxpool.Pool, onReady func(context.Context, string) error) error {
 	ctx, me := r.Context(), auth.FromContext(r.Context())
 	o, err := visible(r, db)
 	if err != nil {
@@ -113,7 +115,12 @@ func updateStatus(w http.ResponseWriter, r *http.Request, db *pgxpool.Pool) erro
 	if err != nil {
 		return err
 	}
-	if o, err = load(ctx, db, o.ID); err != nil {
+	if to == Ready && onReady != nil {
+		if err := onReady(ctx, o.ID); err != nil {
+			slog.WarnContext(ctx, "queue dispatch failed; the reconciler will retry", "order_id", o.ID, "err", err)
+		}
+	}
+	if o, err = Load(ctx, db, o.ID); err != nil {
 		return err
 	}
 	httpx.JSON(w, http.StatusOK, o)

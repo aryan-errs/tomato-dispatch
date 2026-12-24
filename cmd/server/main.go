@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/aryan-errs/tomato-dispatch/internal/config"
+	"github.com/aryan-errs/tomato-dispatch/internal/dispatch"
 	"github.com/aryan-errs/tomato-dispatch/internal/platform"
 	"github.com/aryan-errs/tomato-dispatch/internal/riders"
 	"github.com/aryan-errs/tomato-dispatch/internal/server"
@@ -50,9 +51,16 @@ func run() error {
 	defer rdb.Close()
 
 	riderStore := riders.NewStore(rdb, db, cfg.RiderOfflineTTL)
-	deps := server.Deps{Config: cfg, DB: db, Redis: rdb, Riders: riderStore}
+	dispatcher := dispatch.New(db, rdb, riderStore, cfg.OfferTTL)
+	deps := server.Deps{Config: cfg, DB: db, Redis: rdb, Riders: riderStore, Dispatch: dispatcher}
 
 	go riderStore.RunSweeper(ctx, 5*time.Second)
+	go func() {
+		if err := dispatcher.Run(ctx, cfg.DispatchWorkers); err != nil {
+			slog.Error("dispatcher stopped", "err", err)
+			stop()
+		}
+	}()
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,

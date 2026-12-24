@@ -85,12 +85,18 @@ type Order struct {
 	CancelledAt   *time.Time      `json:"cancelled_at,omitempty"`
 }
 
-// Routes is mounted at /api/orders behind auth.Middleware.
-func Routes(db *pgxpool.Pool) http.Handler {
+// pgxQuerier is satisfied by both the pool and a transaction.
+type pgxQuerier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// Routes is mounted at /api/orders behind auth.Middleware. onReady is called after an order
+// becomes READY (it queues dispatch); if it fails, the dispatch reconciler picks the order up anyway.
+func Routes(db *pgxpool.Pool, onReady func(ctx context.Context, orderID string) error) http.Handler {
 	r := chi.NewRouter()
 	r.With(auth.Require(auth.Customer)).Post("/", httpx.Handler(func(w http.ResponseWriter, r *http.Request) error { return create(w, r, db) }))
 	r.Get("/{id}", httpx.Handler(func(w http.ResponseWriter, r *http.Request) error { return get(w, r, db) }))
-	r.Post("/{id}/status", httpx.Handler(func(w http.ResponseWriter, r *http.Request) error { return updateStatus(w, r, db) }))
+	r.Post("/{id}/status", httpx.Handler(func(w http.ResponseWriter, r *http.Request) error { return updateStatus(w, r, db, onReady) }))
 	return r
 }
 
@@ -162,7 +168,7 @@ func create(w http.ResponseWriter, r *http.Request, db *pgxpool.Pool) error {
 	if err != nil {
 		return err
 	}
-	o, err := load(ctx, db, id)
+	o, err := Load(ctx, db, id)
 	if err != nil {
 		return err
 	}
@@ -225,7 +231,7 @@ func replay(ctx context.Context, db *pgxpool.Pool, customerID, key, hash string)
 	if storedHash != hash {
 		return nil, errKeyReused
 	}
-	return load(ctx, db, orderID)
+	return Load(ctx, db, orderID)
 }
 
 func get(w http.ResponseWriter, r *http.Request, db *pgxpool.Pool) error {
@@ -245,7 +251,7 @@ func visible(r *http.Request, db *pgxpool.Pool) (*Order, error) {
 	if !isUUID(id) {
 		return nil, errOrderGone
 	}
-	o, err := load(ctx, db, id)
+	o, err := Load(ctx, db, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errOrderGone
 	} else if err != nil {
@@ -275,7 +281,7 @@ func visible(r *http.Request, db *pgxpool.Pool) (*Order, error) {
 	return o, nil
 }
 
-func load(ctx context.Context, db *pgxpool.Pool, id string) (*Order, error) {
+func Load(ctx context.Context, db *pgxpool.Pool, id string) (*Order, error) {
 	var o Order
 	err := db.QueryRow(ctx, `SELECT id::text, status, payment_status, total::float8, currency, customer_id::text,
 			restaurant_id::text, rider_id::text, items, dropoff_lat, dropoff_lng, cancel_reason, created_at, updated_at,

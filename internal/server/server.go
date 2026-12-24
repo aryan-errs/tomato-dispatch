@@ -11,8 +11,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 
+	"github.com/aryan-errs/tomato-dispatch/internal/auth"
 	"github.com/aryan-errs/tomato-dispatch/internal/config"
 	"github.com/aryan-errs/tomato-dispatch/internal/docs"
+	"github.com/aryan-errs/tomato-dispatch/internal/eval"
 	"github.com/aryan-errs/tomato-dispatch/internal/httpx"
 )
 
@@ -23,6 +25,7 @@ type Deps struct {
 }
 
 func NewRouter(d Deps) http.Handler {
+	a := auth.New(d.Config.JWTSecret, d.Config.JWTTTL)
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID, middleware.RealIP, middleware.Recoverer)
 
@@ -35,7 +38,9 @@ func NewRouter(d Deps) http.Handler {
 	r.Mount("/docs", docs.Handler())
 
 	r.Route("/api", func(api chi.Router) {
-		// Feature routes are added here, milestone by milestone (see PLAN.md).
+		if d.Config.EvalEnabled {
+			api.Post("/eval/actors", eval.Handler(d.DB, a))
+		}
 	})
 	return r
 }

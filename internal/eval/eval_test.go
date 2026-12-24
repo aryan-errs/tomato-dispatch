@@ -45,7 +45,7 @@ func TestCreateActors(t *testing.T) {
 	a := auth.New("test-secret-0123456789abcdef0123456789", time.Hour)
 
 	code, body := post(t, db, a, `{"riders": 3, "restaurants": 2, "customers": 1, "near": {"lat": 12.97, "lng": 77.59}, "rider_capacity": 2}`)
-	if code != 201 {
+	if code != 200 {
 		t.Fatalf("status %d: %s", code, body)
 	}
 	var res response

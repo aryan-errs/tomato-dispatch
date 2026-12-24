@@ -64,8 +64,8 @@ paths:
                     lng: { type: number, minimum: -180, maximum: 180 }
                 rider_capacity: { type: integer, minimum: 1, maximum: 5, default: 2 }
       responses:
-        "201":
-          description: Created
+        "200":
+          description: Actors created
           content:
             application/json:
               schema:

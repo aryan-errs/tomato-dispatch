@@ -24,7 +24,7 @@ internal/support      AI support (tool calls) + delay classification
 internal/eval         /api/eval/actors test hook (only when EVAL_ENABLED=true)
 internal/docs         openapi.yaml + /docs page
 migrations            SQL migrations, embedded in the binary
-scripts/sim           simulator: 200 orders, 100 moving riders (G2)
+cmd/sim               simulator: moving riders, orders through the whole flow, invariant checks (G2)
 ```
 
 ## Order lifecycle (M2)
@@ -125,6 +125,12 @@ The accept `UPDATE` requires `status='PENDING' AND expires_at > now()` using the
 | 9 | AI support + delay classification | M7 |
 | 10 | Deploy, README, OpenAPI complete | Engineering |
 | 11 | Bonus: rate limiting → batching → surge | Bonus |
+
+## Load test result (local, 2026-12-24)
+`make sim`: 100 riders (capacity 2), 300 orders placed over 2 minutes, riders at 15× speed.
+All 300 assigned and 295 delivered within the drain window; ready → accepted p50 550 ms, p95 990 ms
+(dominated by the simulated riders polling offers once a second). Zero orders with two accepted offers,
+zero load mismatches, all 300 idempotent replays returned the original order, all 300 webhook replays got 409, no server errors.
 
 ## Open decisions
 - **Deployment host:** needs Postgres + Redis + a long-running process (SSE, workers). Options: Railway, Render, Fly.io.

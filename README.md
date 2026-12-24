@@ -154,6 +154,12 @@ zero double assignments, zero over-capacity riders, all idempotent and webhook r
 | `ANTHROPIC_API_KEY` | empty | empty → template answers |
 | `ANTHROPIC_MODEL` | `claude-opus-5-5` | |
 
+## Rate limiting (bonus)
+Per authenticated user, fixed one-minute windows in Redis: 1,200 requests/min across the API, 20/min for AI support
+(each call costs money). Over the limit → `429 RATE_LIMITED` with `Retry-After`. Never per IP, since a test harness
+or an office NAT sends many users from one address. If Redis is down, requests are allowed. The full load test runs
+with limits on and gets no 429s.
+
 ## Known shortcuts
 - ETA uses straight-line distance and a fixed prep time, not a routing API or per-restaurant history.
 - Order totals come from the client (there is no menu service); the payment must match that total exactly.

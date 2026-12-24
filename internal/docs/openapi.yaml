@@ -8,6 +8,8 @@ info:
     **Auth:** every `/api` route except the payment webhook and the eval hook needs
     `Authorization: Bearer <JWT>`. The SSE tracking endpoint also accepts `?token=<JWT>`.
 
+    **Rate limits:** per user, 1200 requests/min (20/min for /api/support/ask); over it → 429 `RATE_LIMITED` with `Retry-After`.
+
     **Errors** always look like:
     `{"error": {"code": "ILLEGAL_TRANSITION", "message": "...", "details": {...}}}`
 servers:

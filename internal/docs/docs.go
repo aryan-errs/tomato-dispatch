@@ -23,15 +23,19 @@ const page = `<!doctype html>
 </body>
 </html>`
 
+// Handler serves /docs (and /docs/) and /docs/openapi.yaml. It matches full paths: chi's Mount keeps
+// r.URL.Path intact, and an http.StripPrefix + ServeMux pair would redirect bare /docs to the site root.
 func Handler() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write([]byte(page))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/docs", "/docs/":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write([]byte(page))
+		case "/docs/openapi.yaml":
+			w.Header().Set("Content-Type", "application/yaml")
+			_, _ = w.Write(spec)
+		default:
+			http.NotFound(w, r)
+		}
 	})
-	mux.HandleFunc("GET /openapi.yaml", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/yaml")
-		_, _ = w.Write(spec)
-	})
-	return http.StripPrefix("/docs", mux)
 }

@@ -1,0 +1,10 @@
+# Railway: build from the Dockerfile; a deploy goes live only once /healthz reports Postgres and Redis reachable.
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+healthcheckPath = "/healthz"
+healthcheckTimeout = 120
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 5

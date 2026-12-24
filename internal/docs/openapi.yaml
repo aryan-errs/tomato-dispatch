@@ -30,6 +30,40 @@ components:
             code: { type: string, example: VALIDATION_FAILED }
             message: { type: string }
             details: { type: object, additionalProperties: true }
+    Point:
+      type: object
+      required: [lat, lng]
+      properties:
+        lat: { type: number, minimum: -90, maximum: 90 }
+        lng: { type: number, minimum: -180, maximum: 180 }
+    Order:
+      type: object
+      required: [id, status, total]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [PLACED, ACCEPTED, READY, PICKED_UP, DELIVERED, CANCELLED] }
+        payment_status: { type: string, enum: [PENDING, PAID] }
+        total: { type: number, example: 241.0 }
+        currency: { type: string, example: INR }
+        customer_id: { type: string, format: uuid }
+        restaurant_id: { type: string, format: uuid }
+        rider_id: { type: [string, "null"], format: uuid }
+        items: { type: array, items: { type: object } }
+        dropoff: { $ref: "#/components/schemas/Point" }
+        cancel_reason: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        paid_at: { type: string, format: date-time }
+        accepted_at: { type: string, format: date-time }
+        ready_at: { type: string, format: date-time }
+        assigned_at: { type: string, format: date-time }
+        picked_up_at: { type: string, format: date-time }
+        delivered_at: { type: string, format: date-time }
+        cancelled_at: { type: string, format: date-time }
+  responses:
+    Error:
+      description: Error
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 security:
   - bearer: []
 paths:
@@ -84,3 +118,88 @@ paths:
                     items: { type: object, properties: { id: { type: string }, token: { type: string } } }
         "400": { description: Validation failed, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "404": { description: Eval hooks are disabled }
+  /api/orders:
+    post:
+      summary: Place an order (customer)
+      description: |
+        `Idempotency-Key` is required. Repeating a request with the same key and body returns the
+        original order (201, header `Idempotent-Replayed: true`), even when the retries arrive at the same time.
+        The same key with a different body is a 422. Unknown body fields are ignored.
+
+        `total` is optional when every item has a `price`; it is then the sum of price × quantity.
+        `dropoff` defaults to the restaurant's location. A new order is `PLACED` with `payment_status: PENDING`.
+      parameters:
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, maxLength: 255 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [restaurant_id, items]
+              properties:
+                restaurant_id: { type: string, format: uuid }
+                items:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    type: object
+                    properties:
+                      name: { type: string }
+                      quantity: { type: integer, minimum: 1, maximum: 100, default: 1 }
+                      price: { type: number, minimum: 0 }
+                total: { type: number, exclusiveMinimum: 0 }
+                dropoff: { $ref: "#/components/schemas/Point" }
+      responses:
+        "201": { description: Order placed (or the original order, on a replay), content: { application/json: { schema: { $ref: "#/components/schemas/Order" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "422": { description: Idempotency-Key reused with a different body, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /api/orders/{id}:
+    get:
+      summary: Get an order
+      description: Visible to its customer, its restaurant, the assigned rider (or a rider offered it) and admins. Anyone else gets 404.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: The order, content: { application/json: { schema: { $ref: "#/components/schemas/Order" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/orders/{id}/status:
+    post:
+      summary: Move an order to its next status
+      description: |
+        | To | From | Who |
+        |----|------|-----|
+        | ACCEPTED | PLACED | the order's restaurant, only once `payment_status` is PAID |
+        | READY | ACCEPTED | the order's restaurant (starts dispatch) |
+        | PICKED_UP | READY | the assigned rider |
+        | DELIVERED | PICKED_UP | the assigned rider |
+        | CANCELLED | PLACED, ACCEPTED | the customer |
+        | CANCELLED | PLACED, ACCEPTED, READY | the restaurant |
+        | CANCELLED | any but DELIVERED | an admin |
+
+        Each change is a compare-and-set on the current status, so of two racing requests only one wins;
+        the other gets 409 `ILLEGAL_TRANSITION`. Cancelling withdraws open rider offers and frees the
+        assigned rider's capacity; so does delivery.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [ACCEPTED, READY, PICKED_UP, DELIVERED, CANCELLED] }
+                reason: { type: string, maxLength: 500, description: Stored as cancel_reason when cancelling }
+      responses:
+        "200": { description: The updated order, content: { application/json: { schema: { $ref: "#/components/schemas/Order" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { description: Your role can't make this change, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { description: "ILLEGAL_TRANSITION from the current status, or PAYMENT_PENDING", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }

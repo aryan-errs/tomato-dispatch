@@ -81,10 +81,19 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 const maxBodyBytes = 1 << 20
 
 // Decode reads a JSON body into dst, rejecting unknown fields, trailing data and bodies over 1 MiB.
-func Decode(w http.ResponseWriter, r *http.Request, dst any) error {
+func Decode(w http.ResponseWriter, r *http.Request, dst any) error { return decode(w, r, dst, true) }
+
+// DecodeLoose is Decode but ignores unknown fields, for bodies whose exact shape clients may vary.
+func DecodeLoose(w http.ResponseWriter, r *http.Request, dst any) error {
+	return decode(w, r, dst, false)
+}
+
+func decode(w http.ResponseWriter, r *http.Request, dst any, strict bool) error {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
+	if strict {
+		dec.DisallowUnknownFields()
+	}
 	if err := dec.Decode(dst); err != nil {
 		return decodeError(err)
 	}

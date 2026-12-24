@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"math"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -13,26 +12,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/aryan-errs/tomato-dispatch/internal/auth"
-	"github.com/aryan-errs/tomato-dispatch/internal/platform"
-	"github.com/aryan-errs/tomato-dispatch/migrations"
+	"github.com/aryan-errs/tomato-dispatch/internal/testdb"
 )
 
-func testDB(t *testing.T) *pgxpool.Pool {
-	url := os.Getenv("TEST_DATABASE_URL")
-	if url == "" {
-		url = "postgres://localhost:5432/tomato_test?sslmode=disable"
-	}
-	ctx := context.Background()
-	db, err := platform.NewPostgres(ctx, url)
-	if err != nil {
-		t.Skipf("no test database (%v); run make db-create", err)
-	}
-	t.Cleanup(db.Close)
-	if err := platform.Migrate(ctx, db, migrations.FS); err != nil {
-		t.Fatal(err)
-	}
-	return db
-}
+func testDB(t *testing.T) *pgxpool.Pool { return testdb.Open(t) }
 
 func post(t *testing.T, db *pgxpool.Pool, a *auth.Auth, body string) (int, string) {
 	rec := httptest.NewRecorder()

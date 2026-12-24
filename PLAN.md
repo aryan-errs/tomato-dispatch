@@ -41,11 +41,12 @@ READY ──assigned rider──► PICKED_UP ──rider──► DELIVERED
 | PICKED_UP | DELIVERED | the assigned rider |
 | PLACED, ACCEPTED | CANCELLED | customer (own order) |
 | PLACED, ACCEPTED, READY | CANCELLED | restaurant |
-| any non-final | CANCELLED | admin |
+| PLACED … PICKED_UP | CANCELLED | admin |
 
 - Every transition is one `UPDATE … WHERE id = $1 AND status = $expected`: if 0 rows change, someone else moved it first → `409 ILLEGAL_TRANSITION`. Each transition writes a row to `order_events` (the timeline AI support reads).
-- Cancelling a READY order cancels its open offer; cancelling an assigned order frees the rider's capacity.
-- **Idempotent creation:** `Idempotency-Key` is required. Stored in `idempotency_keys (customer_id, key)` with a hash of the request body, in the same transaction as the order. Same key + same body → the original order (200). Same key + different body → `422 IDEMPOTENCY_KEY_REUSED`.
+- Cancelling a READY order cancels its open offer; cancelling or delivering an assigned order frees the rider's capacity.
+- Lock order is always order row → offers → rider, in both status changes and dispatch, so the two can't deadlock.
+- **Idempotent creation:** `Idempotency-Key` is required. Stored in `idempotency_keys (customer_id, key)` with a hash of the request body, in the same transaction as the order. Same key + same body → the original order, same 201 as the first time plus `Idempotent-Replayed: true` (Stripe-style: a retry sees the response it missed). Concurrent retries: the second insert into `idempotency_keys` waits for the first commit, then `ON CONFLICT DO NOTHING` rolls back its duplicate order. Same key + different body → `422 IDEMPOTENCY_KEY_REUSED`.
 
 ## Rider locations (M3)
 - A ping does `GEOADD riders:geo` + `ZADD riders:seen <unix>` in one pipeline. No Postgres write per ping.

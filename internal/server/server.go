@@ -16,6 +16,7 @@ import (
 	"github.com/aryan-errs/tomato-dispatch/internal/docs"
 	"github.com/aryan-errs/tomato-dispatch/internal/eval"
 	"github.com/aryan-errs/tomato-dispatch/internal/httpx"
+	"github.com/aryan-errs/tomato-dispatch/internal/orders"
 )
 
 type Deps struct {
@@ -41,6 +42,7 @@ func NewRouter(d Deps) http.Handler {
 		if d.Config.EvalEnabled {
 			api.Post("/eval/actors", eval.Handler(d.DB, a))
 		}
+		api.With(a.Middleware).Mount("/orders", orders.Routes(d.DB))
 	})
 	return r
 }

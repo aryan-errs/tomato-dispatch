@@ -119,9 +119,12 @@ func (d *Dispatcher) offerTo(ctx context.Context, orderID string, candidates []r
 		var riderID *string
 		var open bool
 		// Lock the order first: everything else that touches its offers or rider does the same.
-		if err := tx.QueryRow(ctx, `SELECT status, rider_id::text,
-				EXISTS (SELECT 1 FROM dispatch_offers WHERE order_id = $1 AND status = 'PENDING')
-			FROM orders WHERE id = $1 FOR UPDATE`, orderID).Scan(&status, &riderID, &open); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT status, rider_id::text FROM orders WHERE id = $1 FOR UPDATE`, orderID).Scan(&status, &riderID); err != nil {
+			return err
+		}
+		// A separate statement on purpose: in READ COMMITTED a subquery inside the locking SELECT uses the
+		// snapshot from before the lock wait, and would miss an offer the previous lock holder just committed.
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM dispatch_offers WHERE order_id = $1 AND status = 'PENDING')`, orderID).Scan(&open); err != nil {
 			return err
 		}
 		if status != "READY" || riderID != nil || open {
@@ -130,13 +133,20 @@ func (d *Dispatcher) offerTo(ctx context.Context, orderID string, candidates []r
 		for _, c := range candidates {
 			// SKIP LOCKED: a rider being assigned elsewhere right now is skipped, never waited on.
 			// Open offers count against capacity, so accepting every offer can never exceed it.
-			var free bool
-			err := tx.QueryRow(ctx, `SELECT active_load + (SELECT count(*) FROM dispatch_offers WHERE rider_id = $1 AND status = 'PENDING') < capacity
-				FROM riders WHERE id = $1 FOR UPDATE SKIP LOCKED`, c.ID).Scan(&free)
-			if errors.Is(err, pgx.ErrNoRows) || (err == nil && !free) {
+			var spare int
+			err := tx.QueryRow(ctx, `SELECT capacity - active_load FROM riders WHERE id = $1 FOR UPDATE SKIP LOCKED`, c.ID).Scan(&spare)
+			if errors.Is(err, pgx.ErrNoRows) {
 				continue
 			} else if err != nil {
 				return err
+			}
+			// Counted after taking the lock, in its own statement, for the same snapshot reason as above.
+			var pending int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM dispatch_offers WHERE rider_id = $1 AND status = 'PENDING'`, c.ID).Scan(&pending); err != nil {
+				return err
+			}
+			if pending >= spare {
+				continue
 			}
 			var offerID string
 			if err := tx.QueryRow(ctx, `INSERT INTO dispatch_offers (order_id, rider_id, distance_m, expires_at)

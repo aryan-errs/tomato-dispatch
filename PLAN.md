@@ -69,6 +69,9 @@ READY ──assigned rider──► PICKED_UP ──rider──► DELIVERED
 5. An expiry sweeper (every 1 s, `FOR UPDATE SKIP LOCKED`) marks overdue PENDING offers EXPIRED and re-queues the order for the next rider.
 6. A reconciler (every 10 s) re-queues READY orders with no rider and no open offer, so a lost job can never strand an order.
 
+### A bug the race tests caught (good walkthrough story)
+The first version checked "does this order already have an open offer?" as a subquery inside `SELECT … FROM orders … FOR UPDATE`. Under READ COMMITTED that subquery reads the snapshot taken *before* the lock wait, so a worker that queued behind another missed the offer it had just committed. The partial unique index refused the duplicate (so no double offer ever existed), but the worker errored. Fix: take the lock, then check in a separate statement (fresh snapshot). Same fix for the rider's open-offer count.
+
 ### How double assignment is prevented (walkthrough answer)
 Correctness lives in Postgres, not in application timing, so it holds across goroutines and instances:
 - partial unique index: at most one PENDING offer per order;

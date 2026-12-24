@@ -132,6 +132,11 @@ All 300 assigned and 295 delivered within the drain window; ready → accepted p
 (dominated by the simulated riders polling offers once a second). Zero orders with two accepted offers,
 zero load mismatches, all 300 idempotent replays returned the original order, all 300 webhook replays got 409, no server errors.
 
+## Load test result (Render free plan, 2026-12-24)
+Same scenario against https://tomato-dispatch-l0un.onrender.com from India: all 300 assigned and delivered, p50 820 ms,
+p95 1.48 s, zero violations. A first run started right after a 50-rider run showed p95 ~30 s: leftover riders still
+counted as online (60 s rule) got offers nobody accepted, which expired after 30 s and moved on. Correct behaviour, test artifact.
+
 ## Open decisions
 - **Deployment host:** needs Postgres + Redis + a long-running process (SSE, workers). Options: Railway, Render, Fly.io.
 - **Model for AI support:** default `claude-opus-5-5`; `claude-haiku-5-5` is far cheaper if quality holds on our test questions.

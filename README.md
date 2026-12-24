@@ -3,6 +3,7 @@
 Backend for a food-delivery platform: idempotent orders, signed payment webhooks, rider location ingestion,
 race-safe rider assignment, live tracking with ETA over SSE, and grounded AI support.
 
+- **Live:** https://tomato-dispatch-l0un.onrender.com (docs at [/docs](https://tomato-dispatch-l0un.onrender.com/docs))
 - **API docs:** `/docs` (OpenAPI 3.1, spec at `/docs/openapi.yaml`)
 - **Health:** `GET /healthz` (checks Postgres and Redis)
 - Design notes and build log: [PLAN.md](PLAN.md)
@@ -145,6 +146,11 @@ Integration tests skip (not fail) when Postgres or Redis isn't reachable. `TestA
 **Load test** (`make sim`, local): 100 riders (capacity 2), 300 orders placed over 2 minutes, riders at 15× speed.
 All 300 assigned, ready → accepted p50 550 ms / p95 990 ms (mostly the simulated riders' 1 s offer polling),
 zero double assignments, zero over-capacity riders, all idempotent and webhook replays handled, no server errors.
+
+**Load test against the live deployment** (Render free plan: 0.1 CPU, 512 MB; driven from India, ~250 ms each way
+to Oregon): 100 riders, 300 orders over 2 minutes. All 300 assigned and delivered, ready → accepted p50 820 ms /
+p95 1.48 s, zero double assignments, zero over-capacity riders. The one slow order (31 s) was offered to an idle rider
+left online from the previous run, whose offer expired and moved to the next rider, as designed.
 
 ## Configuration
 | Variable | Default | |

@@ -169,20 +169,37 @@ func (d *Dispatcher) offerTo(ctx context.Context, orderID string, candidates []r
 
 // ExpireOffers marks overdue PENDING offers EXPIRED and re-queues their orders.
 func (d *Dispatcher) ExpireOffers(ctx context.Context) (int, error) {
-	rows, err := d.db.Query(ctx, `WITH expired AS (
-			UPDATE dispatch_offers SET status = 'EXPIRED', responded_at = now()
-			WHERE id IN (SELECT id FROM dispatch_offers WHERE status = 'PENDING' AND expires_at <= now()
-				ORDER BY expires_at LIMIT 500 FOR UPDATE SKIP LOCKED)
-			RETURNING id, order_id, rider_id
-		), events AS (
-			INSERT INTO order_events (order_id, type, actor_role, data)
-			SELECT order_id, 'OFFER_EXPIRED', 'system', jsonb_build_object('offer_id', id, 'rider_id', rider_id) FROM expired
-		)
-		SELECT order_id::text FROM expired`)
-	if err != nil {
-		return 0, err
-	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	var ids []string
+	err := pgx.BeginFunc(ctx, d.db, func(tx pgx.Tx) error {
+		// Lock the orders first, like everything else that touches offers. SKIP LOCKED: an order busy with an
+		// accept or cancel is left for the next run, a second later.
+		rows, err := tx.Query(ctx, `SELECT id::text FROM orders
+			WHERE id IN (SELECT order_id FROM dispatch_offers WHERE status = 'PENDING' AND expires_at <= now()
+				ORDER BY expires_at LIMIT 500)
+			FOR UPDATE SKIP LOCKED`)
+		if err != nil {
+			return err
+		}
+		locked, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil || len(locked) == 0 {
+			return err
+		}
+		// A separate statement, so it sees anything committed before we got the locks.
+		rows, err = tx.Query(ctx, `WITH expired AS (
+				UPDATE dispatch_offers SET status = 'EXPIRED', responded_at = now()
+				WHERE order_id = ANY($1::uuid[]) AND status = 'PENDING' AND expires_at <= now()
+				RETURNING id, order_id, rider_id
+			), events AS (
+				INSERT INTO order_events (order_id, type, actor_role, data)
+				SELECT order_id, 'OFFER_EXPIRED', 'system', jsonb_build_object('offer_id', id, 'rider_id', rider_id) FROM expired
+			)
+			SELECT order_id::text FROM expired`, locked)
+		if err != nil {
+			return err
+		}
+		ids, err = pgx.CollectRows(rows, pgx.RowTo[string])
+		return err
+	})
 	if err != nil {
 		return 0, err
 	}

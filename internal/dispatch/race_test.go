@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"context"
 	"net/http/httptest"
 	"strings"
 	"sync"
@@ -188,4 +189,45 @@ func TestAcceptRacesCancel(t *testing.T) {
 		t.Errorf("%d riders still loaded with cancelled orders", loaded)
 	}
 	e.checkInvariants(orderIDs)
+}
+
+// The expirer must take the order lock before the offer, like accept does. Taking the offer first can deadlock:
+// accept holds the order and wants the offer, the expirer holds the offer and wants the order.
+func TestExpirerNeverWaitsForAnOrderLock(t *testing.T) {
+	e := setup(t)
+	rider := e.rider(1, restLat, restLng)
+	o := e.readyOrder()
+	got, err := e.d.Offer(e.ctx, o)
+	e.must(err)
+	if got != rider {
+		t.Fatalf("offered to %q, want %q", got, rider)
+	}
+	_, err = e.db.Exec(e.ctx, `UPDATE dispatch_offers SET expires_at = now() - interval '1 second' WHERE order_id = $1`, o)
+	e.must(err)
+	offerStatus := func() (s string) {
+		e.must(e.db.QueryRow(e.ctx, `SELECT status FROM dispatch_offers WHERE order_id = $1`, o).Scan(&s))
+		return s
+	}
+
+	tx, err := e.db.Begin(e.ctx) // stands in for an accept in progress
+	e.must(err)
+	defer tx.Rollback(e.ctx)
+	_, err = tx.Exec(e.ctx, `SELECT 1 FROM orders WHERE id = $1 FOR UPDATE`, o)
+	e.must(err)
+
+	ctx, cancel := context.WithTimeout(e.ctx, 3*time.Second)
+	defer cancel()
+	if _, err := e.d.ExpireOffers(ctx); err != nil {
+		t.Fatalf("expirer blocked on a locked order: %v", err)
+	}
+	if s := offerStatus(); s != "PENDING" {
+		t.Fatalf("offer is %s while its order is locked, want PENDING", s)
+	}
+
+	e.must(tx.Rollback(e.ctx))
+	_, err = e.d.ExpireOffers(e.ctx)
+	e.must(err)
+	if s := offerStatus(); s != "EXPIRED" {
+		t.Fatalf("offer is %s after the lock is released, want EXPIRED", s)
+	}
 }
